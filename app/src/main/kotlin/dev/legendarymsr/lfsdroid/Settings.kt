@@ -29,6 +29,11 @@ object Settings {
     fun termFont(c: Context): Float = TermGrid.clampFont(prefs(c).getFloat("term_font", TermGrid.DEFAULT_FONT))
 
     fun setTermFont(c: Context, sp: Float) = prefs(c).edit().putFloat("term_font", TermGrid.clampFont(sp)).apply()
+
+    /** Whether to also build the optional chapter 10 graphical desktop (Xvfb + x11vnc + dwm + st + dmenu). */
+    fun withDesktop(c: Context): Boolean = prefs(c).getBoolean("with_desktop", false)
+
+    fun setWithDesktop(c: Context, enabled: Boolean) = prefs(c).edit().putBoolean("with_desktop", enabled).apply()
 }
 
 /** Stack traces from crashes, kept in a file and shown on the next launch. */

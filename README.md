@@ -59,12 +59,35 @@ build starts over. The downloaded sources are kept.
   shell in the finished LFS, or in the Alpine build host while the build is still going. It draws
   on an exact cell grid, resizes the shell when the keyboard opens, on rotation and on the fold, and
   pinch-to-zoom changes the font size (7–24 sp, remembered).
+- Optional **graphical desktop** (0.4.0): a pure-C X11 stack (`Xvfb` + `x11vnc`) with suckless
+  **dwm**, **st**, **dmenu** and **JetBrains Mono**, themed Tokyo Night and viewed right inside the
+  app over a localhost-only RFB/VNC client.
 - Tokyo Night everything.
+
+### The desktop (0.4.0, optional)
+
+Toggle **Desktop: On** before building (or tap **Build desktop** once the base 27-step LFS build is
+done — existing 0.3.x builds are kept intact and only chapter 10 runs). It compiles a minimal pure-C
+X11 stack against `$LFS`'s musl: `xorgproto`, `libxcb`, `libX11`, `libXext`, `libXrender`,
+`libXfixes`, `libXi`, `libXtst`, `expat`, `freetype`, `fontconfig`, `libXft`, `libXfont2`,
+`pixman`, `xkbcomp`, `xkeyboard-config`, `libmd`, `xorg-server` (`Xvfb` only, no GLX/DRM/udev),
+`libvncserver`, `x11vnc`, plus **dwm**, **st**, **dmenu** and **JetBrains Mono** in Tokyo Night.
+
+Tapping **Desktop** runs `/usr/bin/lfs-desktop` inside the chroot, which starts `Xvfb :1`, `dwm`
+(with `st` running `fastfetch`), and `x11vnc` bound strictly to `127.0.0.1:5901`. The in-app
+RFB/VNC viewer supports:
+
+- **Tap** for left click, **long-press** for right click, **drag** to move the pointer, and
+  **two-finger drag** to scroll.
+- **Kbd** button to open the soft keyboard and send X11 keysyms.
+- An **extra-keys row** with sticky `Super` (dwm's `MODKEY`), `Ctrl`, `Alt`, `Esc`, `Tab`,
+  `Enter`, arrows, plus one-tap `Menu` (`Super+p` for `dmenu`) and `Term` (`Super+Shift+Enter`
+  for `st`).
 
 ## Requirements
 
 - An arm64 phone rooted with **KernelSU-Next** (grant LFS Droid in the KernelSU-Next manager; Magisk and APatch still work as fallbacks).
-- ~3 GB free, a charger, patience, and no particular reason.
+- ~3 GB free for the base build (allow ~1–1.5 GB extra and ~30–60 minutes more if you enable the optional desktop), a charger, patience, and no particular reason.
 
 ## Warnings, sincerely
 
@@ -72,7 +95,9 @@ build starts over. The downloaded sources are kept.
   namespace so nothing leaks into Android, but root is root.
 - Tests from the book are skipped (`make check` on a phone is a war crime). It's also all
   run as root instead of an `lfs` user. The LFS editors would be disappointed. Sorry, Bruce.
-- There's no login and no password: the terminal drops you straight into a root shell.
+- There's no login and no password: the terminal drops you straight into a root shell, and the
+  desktop's `x11vnc` listens with `-nopw` on `127.0.0.1:5901` only (any local process on the phone
+  could connect while the Desktop screen is open).
 
 ## Building the APK
 

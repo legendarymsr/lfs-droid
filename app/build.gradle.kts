@@ -11,8 +11,8 @@ android {
         applicationId = "dev.legendarymsr.lfsdroid"
         minSdk = 29
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.3.2"
+        versionCode = 8
+        versionName = "0.4.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 

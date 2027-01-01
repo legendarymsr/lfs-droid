@@ -25,6 +25,7 @@ class Chroot(private val filesDir: File) {
 
     fun hostReady() = File(host, "etc/.lfsdroid-host").exists()
     fun lfsFinished() = File(lfs, "usr/bin/fastfetch").exists() || (stateFile.exists() && "9:strip" in parseStateFile(stateFile.readText()))
+    fun desktopFinished() = File(lfs, "usr/bin/dwm").exists() && File(lfs, "usr/bin/Xvfb").exists() && File(lfs, "usr/bin/x11vnc").exists()
 
     /** Whether `su` works; blocks until root is granted in the KernelSU-Next manager, so call it off the main thread. */
     fun requestRoot(): Boolean = try {
@@ -69,6 +70,29 @@ class Chroot(private val filesDir: File) {
     /** A login shell in the Alpine build host (works mid-build). */
     fun hostShellScript(): String = launchScript(host, "exec /bin/bash -l 2>/dev/null || exec /bin/sh -l")
 
+    /** Starts the headless Xvfb + dwm + localhost-only x11vnc session inside LFS. */
+    fun desktopScript(width: Int, height: Int, port: Int = 5901): String =
+        launchScript(host, "exec /bin/bash /root/lfs-build.sh desktop ${width}x${height} $port")
+
+    /** Stops any running desktop session processes rooted in the LFS tree without touching open shells. */
+    fun stopDesktop() {
+        val target = shellQuote(lfs.path)
+        runCatching {
+            rootShell(
+                "for p in /proc/[0-9]*; do " +
+                    "r=\$(readlink \$p/root 2>/dev/null); [ \"\$r\" = $target ] || continue; " +
+                    "c=\$(cat \$p/comm 2>/dev/null); " +
+                    "case \"\$c\" in x11vnc|Xvfb|dwm|lfs-desktop) kill -TERM \${p#/proc/} 2>/dev/null;; esac; " +
+                    "done; sleep 0.3; " +
+                    "for p in /proc/[0-9]*; do " +
+                    "r=\$(readlink \$p/root 2>/dev/null); [ \"\$r\" = $target ] || continue; " +
+                    "c=\$(cat \$p/comm 2>/dev/null); " +
+                    "case \"\$c\" in x11vnc|Xvfb|dwm|lfs-desktop) kill -KILL \${p#/proc/} 2>/dev/null;; esac; " +
+                    "done; true"
+            )
+        }
+    }
+
     companion object {
         private const val SU = "su"
         const val MOUNT_FAILED = 125
@@ -108,7 +132,7 @@ class Chroot(private val filesDir: File) {
                 "else exec unshare -m /system/bin/sh -c ${shellQuote(inner)}; fi"
         }
 
-        fun defaultEnv(jobs: Int? = null) = listOfNotNull(
+        fun defaultEnv(jobs: Int? = null, withDesktop: Boolean = false) = listOfNotNull(
             "HOME=/root",
             "USER=root",
             "TERM=xterm-256color",
@@ -118,6 +142,7 @@ class Chroot(private val filesDir: File) {
             "TMPDIR=/var/tmp/lfs",
             "LFS=/mnt/lfs",
             jobs?.let { "JOBS=$it" },
+            if (withDesktop) "WITH_DESKTOP=1" else null,
         )
 
         /** Parallel make jobs: all cores is a fine way to cook a phone and run out of RAM. */

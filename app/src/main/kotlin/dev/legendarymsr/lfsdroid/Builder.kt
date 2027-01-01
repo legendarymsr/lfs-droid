@@ -32,7 +32,10 @@ class Builder(private val context: Context) {
         if (_state.value.phase != BuildProgress.Phase.Idle) return
         val done = runCatching { parseStateFile(chroot.stateFile.readText()) }.getOrDefault(emptySet())
         if (done.isEmpty()) return
-        val plan = runCatching { parsePlan(context.assets.open("lfs-build.sh").bufferedReader().readText().substringAfter("PLAN=\"").substringBefore("\"")) }.getOrDefault(emptyList())
+        val scriptText = runCatching { context.assets.open("lfs-build.sh").bufferedReader().readText() }.getOrDefault("")
+        val basePlan = parsePlan(scriptText.substringAfter("PLAN=\"").substringBefore("\""))
+        val includeDesktop = Settings.withDesktop(context) || done.any { it.startsWith("10:") }
+        val plan = if (includeDesktop) basePlan + parsePlan(scriptText.substringAfter("DESKTOP_PLAN=\"").substringBefore("\"")) else basePlan
         val i = resumeIndex(plan, done)
         emit(parser.set {
             if (i >= plan.size) it.copy(phase = BuildProgress.Phase.Done, step = plan.size, total = plan.size)
@@ -65,8 +68,10 @@ class Builder(private val context: Context) {
             java.io.RandomAccessFile(files.log, "rw").use { it.setLength(0) }
             files.exit.writeText(""); files.pid.writeText("")
             val jobs = Settings.jobs(context)
-            val inner = "sh /root/host-setup.sh && echo 'lfsdroid: building with $jobs make jobs' && exec /bin/bash /root/lfs-build.sh"
-            val cmd = "/system/bin/sh -c " + shellQuote(Chroot.launchScript(chroot.host, inner, Chroot.defaultEnv(jobs)))
+            val withDesktop = Settings.withDesktop(context)
+            val label = if (withDesktop) "$jobs make jobs (+ desktop)" else "$jobs make jobs"
+            val inner = "sh /root/host-setup.sh && echo 'lfsdroid: building with $label' && exec /bin/bash /root/lfs-build.sh"
+            val cmd = "/system/bin/sh -c " + shellQuote(Chroot.launchScript(chroot.host, inner, Chroot.defaultEnv(jobs, withDesktop)))
             files.runner.writeText(runnerScript(files, cmd))
             tail = LogTail(files.log)
             prep("Starting the detached build")

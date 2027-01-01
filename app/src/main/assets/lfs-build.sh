@@ -13,9 +13,9 @@
 #    own gcc builds musl into $LFS, then every other package is compiled with
 #    that same gcc pointed at $LFS as its sysroot (see s_toolwrap), so it all
 #    links against the musl in $LFS, never Alpine's copy.
-#  - Only what a root shell + fastfetch needs. No systemd (a chroot has no init),
-#    no Perl/Python/Texinfo/gettext/man pages, no tests, no locales (musl's
-#    C.UTF-8 is built in), and no compiler inside $LFS.
+#  - Only what a root shell + fastfetch needs by default. Set WITH_DESKTOP=1 to
+#    also build the optional chapter 10 minimal X11 + suckless Tokyo Night
+#    desktop (Xvfb + x11vnc + dwm + st + dmenu + JetBrains Mono).
 set -o pipefail
 BOOK=13.1
 BOOK_URL=https://www.linuxfromscratch.org/lfs/downloads/$BOOK-systemd
@@ -32,6 +32,7 @@ TOOLS=$SRC/.toolbin                 # lfs-cc: Alpine's gcc aimed at $LFS
 export LFS LC_ALL=POSIX
 export CC=$TOOLS/lfs-cc CPP="$TOOLS/lfs-cc -E"
 export PKG_CONFIG_LIBDIR=$LFS/usr/lib/pkgconfig:$LFS/usr/share/pkgconfig PKG_CONFIG_SYSROOT_DIR=$LFS
+export ACLOCAL_PATH=$LFS/usr/share/aclocal:/usr/share/aclocal
 export MAKEFLAGS="-j${JOBS:-$(nproc)}"
 export PATH=$TOOLS:/usr/bin:/usr/sbin:/bin:/sbin
 export FORCE_UNSAFE_CONFIGURE=1     # root the whole way; the book uses an lfs user
@@ -73,14 +74,104 @@ PLAN="
 9:strip:-:s_strip
 9:check:-:s_check
 "
+
+# Optional chapter 10: headless Xvfb + x11vnc + suckless Tokyo Night desktop.
+DESKTOP_PLAN="
+10:desktop-prep:-:s_desktop_prep
+10:desktop-sources:-:s_desktop_sources
+10:util-macros:util-macros:s_std
+10:xorgproto:xorgproto:s_xorgproto
+10:xtrans:xtrans:s_std
+10:libXau:libXau:s_xlib
+10:libXdmcp:libXdmcp:s_xlib
+10:xcb-proto:xcb-proto:s_xcbproto
+10:libxcb:libxcb:s_libxcb
+10:libX11:libX11:s_libx11
+10:libXext:libXext:s_xlib
+10:libXrender:libXrender:s_xlib
+10:libXfixes:libXfixes:s_xlib
+10:libXi:libXi:s_xlib
+10:libXtst:libXtst:s_xlib
+10:expat:expat:s_expat
+10:freetype:freetype:s_freetype
+10:fontconfig:fontconfig:s_fontconfig
+10:libXft:libXft:s_xlib
+10:libfontenc:libfontenc:s_xlib
+10:libXfont2:libXfont2:s_libxfont2
+10:pixman:pixman:s_pixman
+10:libxkbfile:libxkbfile:s_xlib
+10:xkbcomp:xkbcomp:s_xlib
+10:xkeyboard-config:xkeyboard-config:s_xkbconfig
+10:libmd:libmd:s_xlib
+10:xorg-server:xorg-server:s_xserver
+10:libvncserver:libvncserver:s_libvncserver
+10:x11vnc:x11vnc:s_x11vnc
+10:dwm:dwm:s_dwm
+10:st:st:s_st
+10:dmenu:dmenu:s_dmenu
+10:desktop-config:-:s_desktop_config
+10:desktop-strip:-:s_desktop_strip
+10:desktop-check:-:s_desktop_check
+"
+
 # Sources we actually use out of the book's wget-list.
 PKGS="linux zlib ncurses bash coreutils grep sed gawk findutils diffutils tar gzip xz file less util-linux procps-ng iana-etc"
+
+# Pure-C X11 + VNC + suckless + font tarballs for chapter 10.
+DESKTOP_URLS="
+https://xorg.freedesktop.org/releases/individual/util/util-macros-1.20.2.tar.xz
+https://xorg.freedesktop.org/releases/individual/proto/xorgproto-2024.1.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/xtrans-1.5.2.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libXau-1.0.12.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libXdmcp-1.1.5.tar.xz
+https://xorg.freedesktop.org/releases/individual/proto/xcb-proto-1.17.0.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libxcb-1.17.0.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libX11-1.8.10.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libXext-1.3.6.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libXrender-0.9.11.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libXfixes-6.0.1.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libXi-1.8.2.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libXtst-1.2.5.tar.xz
+https://github.com/libexpat/libexpat/releases/download/R_2_6_4/expat-2.6.4.tar.xz
+https://download-mirror.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz
+https://www.freedesktop.org/software/fontconfig/release/fontconfig-2.15.0.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libXft-2.3.8.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libfontenc-1.1.8.tar.xz
+https://xorg.freedesktop.org/releases/individual/lib/libXfont2-2.0.7.tar.xz
+https://cairographics.org/releases/pixman-0.44.2.tar.gz
+https://xorg.freedesktop.org/releases/individual/lib/libxkbfile-1.1.3.tar.xz
+https://xorg.freedesktop.org/releases/individual/app/xkbcomp-1.4.7.tar.xz
+https://xorg.freedesktop.org/releases/individual/data/xkeyboard-config/xkeyboard-config-2.43.tar.xz
+https://libbsd.freedesktop.org/releases/libmd-1.1.0.tar.xz
+https://xorg.freedesktop.org/releases/individual/xserver/xorg-server-21.1.15.tar.xz
+https://github.com/LibVNC/libvncserver/archive/refs/tags/LibVNCServer-0.9.14.tar.gz
+https://github.com/LibVNC/x11vnc/archive/refs/tags/0.9.16.tar.gz
+https://dl.suckless.org/dwm/dwm-6.5.tar.gz
+https://dl.suckless.org/st/st-0.9.2.tar.gz
+https://dl.suckless.org/tools/dmenu-5.3.tar.gz
+https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip
+"
 
 # ---------------------------------------------------------------- helpers
 # Host and target are both aarch64 musl, so plain native configures work:
 # test programs link against $LFS's musl and run fine on the Alpine host.
 std_cfg() { ./configure --prefix=/usr "$@"; }
 s_std() { std_cfg && make && make DESTDIR=$LFS install; }
+s_xlib() { std_cfg --disable-static "$@" && make && make DESTDIR=$LFS install && find $LFS/usr/lib -name '*.la' -delete; }
+
+write_cmake_tc() {
+  cat > tc.cmake <<T
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_SYSROOT $LFS)
+set(CMAKE_C_COMPILER $TOOLS/lfs-cc)
+set(CMAKE_FIND_ROOT_PATH $LFS)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+T
+}
 
 # ---------------------------------------------------------------- chapter 4
 s_layout() {
@@ -212,17 +303,7 @@ P
 
 # ---------------------------------------------------------------- extras
 s_fastfetch() {
-  cat > tc.cmake <<T
-set(CMAKE_SYSTEM_NAME Linux)
-set(CMAKE_SYSTEM_PROCESSOR aarch64)
-set(CMAKE_SYSROOT $LFS)
-set(CMAKE_C_COMPILER $TOOLS/lfs-cc)
-set(CMAKE_FIND_ROOT_PATH $LFS)
-set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
-T
+  write_cmake_tc
   # Fastfetch's optional GUI/GPU bits have nothing to find in here; zlib is there.
   # IS_MUSL skips the glibc-only bits (execinfo backtraces and friends).
   PKG_CONFIG_LIBDIR=$LFS/usr/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$LFS \
@@ -263,6 +344,275 @@ s_check() {
     case $out in *ld-musl-aarch64.so.1*) ;; *) echo "ldd: no musl loader"; exit 1 ;; esac
     ls / >/dev/null || exit 1
     fastfetch --pipe --logo none --structure Title:Separator:OS:Kernel:Shell:Memory || exit 1'
+}
+
+# ---------------------------------------------------------------- chapter 10: optional graphical desktop
+s_desktop_prep() {
+  # Re-create lfs-cc and libssp_nonshared.a in case base s_strip already ran.
+  s_toolwrap
+  mkdir -p $LFS/usr/share/fonts/TTF $LFS/usr/share/X11/xkb $LFS/var/cache/fontconfig
+}
+
+s_desktop_sources() {
+  cd $SRC
+  local urls=() u
+  for u in $DESKTOP_URLS; do urls+=("$u"); done
+  local n=0 t=${#urls[@]} f
+  for u in "${urls[@]}"; do
+    n=$((n+1)); f=${u##*/}
+    case $u in
+      *LibVNCServer-*) f=libvncserver-${f#LibVNCServer-};;
+      */x11vnc/archive/*) f=x11vnc-$f;;
+    esac
+    echo "@@LFS fetch $n $t $f"
+    [ -s "$f" ] && continue
+    wget -nv -c -O "$f.part" "$u" && mv "$f.part" "$f" || { echo "download failed: $u"; return 1; }
+  done
+}
+
+s_xorgproto() {
+  meson setup build --prefix=/usr --buildtype=release &&
+  ninja -C build && DESTDIR=$LFS ninja -C build install
+}
+s_xcbproto() { PYTHON=python3 std_cfg && make && make DESTDIR=$LFS install; }
+s_libxcb() {
+  local pypath; pypath=$(echo $LFS/usr/lib/python*/site-packages)
+  PYTHONPATH="$pypath" std_cfg --disable-static --without-doxygen --disable-devel-docs &&
+  make XCBPROTO_XCBPYTHONDIR="$pypath" && make XCBPROTO_XCBPYTHONDIR="$pypath" DESTDIR=$LFS install && find $LFS/usr/lib -name '*.la' -delete
+}
+s_libx11() {
+  CC_FOR_BUILD=gcc std_cfg --disable-static --disable-specs --without-xmlto --without-fop --enable-malloc0returnsnull=no &&
+  make && make DESTDIR=$LFS install && find $LFS/usr/lib -name '*.la' -delete
+}
+s_expat() {
+  std_cfg --disable-static --without-docbook --without-examples --without-tests &&
+  make && make DESTDIR=$LFS install && find $LFS/usr/lib -name '*.la' -delete
+}
+s_freetype() {
+  std_cfg --disable-static --without-harfbuzz --without-bzip2 --without-png --without-brotli &&
+  make && make DESTDIR=$LFS install && find $LFS/usr/lib -name '*.la' -delete
+}
+s_fontconfig() {
+  std_cfg --sysconfdir=/etc --localstatedir=/var --disable-static --disable-docs --disable-nls --disable-cache-build &&
+  make && make DESTDIR=$LFS install && find $LFS/usr/lib -name '*.la' -delete
+}
+s_libxfont2() {
+  std_cfg --disable-static --disable-devel-docs --enable-builtins --without-bzip2 &&
+  make && make DESTDIR=$LFS install && find $LFS/usr/lib -name '*.la' -delete
+}
+s_pixman() {
+  meson setup build --prefix=/usr --libdir=lib --buildtype=release \
+    -Dtests=disabled -Ddemos=disabled -Dlibpng=disabled -Dgtk=disabled &&
+  ninja -C build && DESTDIR=$LFS ninja -C build install
+}
+s_xkbconfig() {
+  meson setup build --prefix=/usr --buildtype=release -Dxorg-rules-symlinks=true -Dnls=false &&
+  ninja -C build && DESTDIR=$LFS ninja -C build install
+}
+s_xserver() {
+  # Headless Xvfb only: pure C, no GLX/DRM/udev/systemd, SHA1 via libmd.
+  meson setup build --prefix=/usr --libdir=lib --buildtype=release \
+    -Dxvfb=true -Dxorg=false -Dxnest=false -Dxephyr=false -Ddefault_font_path=built-ins \
+    -Dglx=false -Dglamor=false -Ddri1=false -Ddri2=false -Ddri3=false -Ddrm=false \
+    -Dudev=false -Dudev_kms=false -Dhal=false -Dsystemd_logind=false -Dsuid_wrapper=false \
+    -Dxcsecurity=false -Dxselinux=false -Dsecure-rpc=false -Dsha1=libmd \
+    -Ddocs=false -Ddevel-docs=false -Ddocs-pdf=false \
+    -Dlisten_tcp=false -Dlisten_unix=true -Dlisten_local=true \
+    -Dxkb_bin_dir=/usr/bin -Dxkb_dir=/usr/share/X11/xkb -Dxkb_output_dir=/tmp &&
+  ninja -C build && DESTDIR=$LFS ninja -C build install
+}
+s_libvncserver() {
+  write_cmake_tc
+  PKG_CONFIG_LIBDIR=$LFS/usr/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$LFS \
+  cmake -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/tc.cmake -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON \
+    -DWITH_GNUTLS=OFF -DWITH_OPENSSL=OFF -DWITH_GCRYPT=OFF -DWITH_PNG=OFF -DWITH_JPEG=OFF \
+    -DWITH_LZO=OFF -DWITH_SASL=OFF -DWITH_SYSTEMD=OFF -DWITH_WEBSOCKETS=OFF \
+    -DWITH_TIGHTVNC_FILETRANSFER=OFF -DWITH_GTK=OFF -DWITH_FFMPEG=OFF \
+    -DWITH_EXAMPLES=OFF -DWITH_TESTS=OFF \
+    -DCMAKE_JOB_POOLS=j=${JOBS:-$(nproc)} -DCMAKE_JOB_POOL_COMPILE=j &&
+  cmake --build build && DESTDIR=$LFS cmake --install build
+}
+s_x11vnc() {
+  [ -x ./configure ] || autoreconf -fi
+  CFLAGS="-O2 -Wno-implicit-function-declaration -Wno-int-conversion" \
+  std_cfg --with-system-libvncserver --without-ssl --without-crypto --without-crypt \
+    --without-avahi --without-jpeg --without-png --without-xinerama --without-xrandr \
+    --without-xdamage --without-xfixes --without-xcomposite --without-xrecord \
+    --without-dpms --without-fbpm --without-uinput --without-mac-opengl &&
+  make && make DESTDIR=$LFS install
+}
+s_dwm() {
+  cp config.def.h config.h
+  # Tokyo Night palette + JetBrains Mono + Super (Mod4) as MODKEY.
+  sed -i \
+    -e 's|monospace:size=10|JetBrains Mono:size=11|g' \
+    -e 's|#222222|#1a1b26|g' \
+    -e 's|#444444|#414868|g' \
+    -e 's|#bbbbbb|#c0caf5|g' \
+    -e 's|#eeeeee|#1a1b26|g' \
+    -e 's|#005577|#7aa2f7|g' \
+    -e 's|\[SchemeSel\].*= { col_gray4, col_cyan,  col_cyan  }|[SchemeSel]  = { col_gray4, col_cyan,  "#bb9af7" }|' \
+    -e 's|#define MODKEY Mod1Mask|#define MODKEY Mod4Mask|' \
+    config.h
+  make CC="$TOOLS/lfs-cc" PREFIX=/usr X11INC="$LFS/usr/include" X11LIB="$LFS/usr/lib" \
+    FREETYPEINC="$LFS/usr/include/freetype2" XINERAMAFLAGS="" XINERAMALIBS="" &&
+  make PREFIX=/usr DESTDIR=$LFS install
+}
+s_st() {
+  cp config.def.h config.h
+  # Patch font + Tokyo Night 16-color palette into st 0.9.2 config.h.
+  sed -i 's|Liberation Mono:pixelsize=12:antialias=true:autohint=true|JetBrains Mono:pixelsize=15:antialias=true:autohint=true|' config.h
+  awk '
+    /static const char \*colorname\[\] = \{/ {
+      print "static const char *colorname[] = {"
+      print "	\"#15161e\", \"#f7768e\", \"#9ece6a\", \"#e0af68\", \"#7aa2f7\", \"#bb9af7\", \"#7dcfff\", \"#a9b1d6\","
+      print "	\"#414868\", \"#f7768e\", \"#9ece6a\", \"#e0af68\", \"#7aa2f7\", \"#bb9af7\", \"#7dcfff\", \"#c0caf5\","
+      print "	[255] = 0,"
+      print "	\"#1a1b26\", \"#c0caf5\", \"#7aa2f7\","
+      print "};"
+      skip = 1; next
+    }
+    skip && /^\};/ { skip = 0; next }
+    !skip { print }
+  ' config.h > config.h.tmp && mv config.h.tmp config.h
+  sed -i \
+    -e 's|^unsigned int defaultfg = .*;|unsigned int defaultfg = 257;|' \
+    -e 's|^unsigned int defaultbg = .*;|unsigned int defaultbg = 256;|' \
+    -e 's|^unsigned int defaultcs = .*;|unsigned int defaultcs = 258;|' \
+    -e 's|^static unsigned int defaultrcs = .*;|static unsigned int defaultrcs = 256;|' \
+    config.h
+  make CC="$TOOLS/lfs-cc" PREFIX=/usr X11INC="$LFS/usr/include" X11LIB="$LFS/usr/lib" \
+    PKG_CONFIG=pkg-config TIC=true &&
+  make PREFIX=/usr DESTDIR=$LFS install TIC=true
+}
+s_dmenu() {
+  cp config.def.h config.h
+  sed -i \
+    -e 's|monospace:size=10|JetBrains Mono:size=11|g' \
+    -e 's|\[SchemeNorm\] = { "#bbbbbb", "#222222" }|[SchemeNorm] = { "#c0caf5", "#1a1b26" }|' \
+    -e 's|\[SchemeSel\] = { "#eeeeee", "#005577" }|[SchemeSel] = { "#1a1b26", "#7aa2f7" }|' \
+    -e 's|\[SchemeOut\] = { "#000000", "#00ffff" }|[SchemeOut] = { "#1a1b26", "#bb9af7" }|' \
+    config.h
+  make CC="$TOOLS/lfs-cc" PREFIX=/usr X11INC="$LFS/usr/include" X11LIB="$LFS/usr/lib" \
+    FREETYPEINC="$LFS/usr/include/freetype2" XINERAMAFLAGS="" XINERAMALIBS="" &&
+  make PREFIX=/usr DESTDIR=$LFS install
+}
+s_desktop_config() {
+  # Install JetBrains Mono TTFs.
+  mkdir -p $LFS/usr/share/fonts/TTF
+  local z; z=$(ls $SRC/JetBrainsMono-*.zip 2>/dev/null | head -n1)
+  if [ -n "$z" ]; then
+    unzip -qo -j "$z" 'fonts/ttf/JetBrainsMono-Regular.ttf' 'fonts/ttf/JetBrainsMono-Bold.ttf' \
+      'fonts/ttf/JetBrainsMono-Italic.ttf' 'fonts/ttf/JetBrainsMono-BoldItalic.ttf' -d $LFS/usr/share/fonts/TTF/
+  fi
+  # Minimal Xlib helper to set root background colour and dwm status bar text (avoids xsetroot/libXmu/libXt).
+  cat > lfs-setroot.c <<'C'
+#include <X11/Xlib.h>
+#include <stdlib.h>
+#include <string.h>
+int main(int argc, char **argv) {
+  Display *d = XOpenDisplay(NULL);
+  if (!d) return 1;
+  Window r = DefaultRootWindow(d);
+  for (int i = 1; i + 1 < argc; i += 2) {
+    if (strcmp(argv[i], "-bg") == 0) {
+      XSetWindowBackground(d, r, strtoul(argv[i + 1], NULL, 16));
+      XClearWindow(d, r);
+    } else if (strcmp(argv[i], "-name") == 0) {
+      XStoreName(d, r, argv[i + 1]);
+    }
+  }
+  XFlush(d);
+  XCloseDisplay(d);
+  return 0;
+}
+C
+  $TOOLS/lfs-cc -O2 lfs-setroot.c -lX11 -o $LFS/usr/bin/lfs-setroot
+  desktop_script
+  enter_lfs
+  chroot $LFS /usr/bin/env -i HOME=/root PATH=/usr/bin:/usr/sbin /usr/bin/fc-cache -f
+}
+s_desktop_strip() { s_strip; }
+s_desktop_check() {
+  local bin
+  for bin in Xvfb x11vnc dwm st dmenu lfs-setroot; do
+    [ -x "$LFS/usr/bin/$bin" ] || { echo "missing /usr/bin/$bin"; return 1; }
+    readelf -l "$LFS/usr/bin/$bin" | grep -q 'ld-musl-aarch64.so.1' || { echo "$bin isn't linked against musl"; return 1; }
+  done
+  [ -x "$LFS/usr/bin/lfs-desktop" ] || { echo "missing /usr/bin/lfs-desktop"; return 1; }
+  enter_lfs
+  chroot $LFS /usr/bin/env -i HOME=/root PATH=/usr/bin:/usr/sbin /bin/bash -c '
+    for bin in Xvfb x11vnc dwm st dmenu; do
+      ldd "/usr/bin/$bin" | grep -q "ld-musl-aarch64.so.1" || { echo "ldd failed for $bin"; exit 1; }
+    done
+    fc-list : family | grep -qi "JetBrains Mono" || echo "warn: JetBrains Mono not in fc-list"
+    echo "desktop binaries ok"'
+}
+
+# Installs/refreshes /usr/bin/lfs-desktop inside $LFS so updates reach existing trees.
+desktop_script() {
+  cat > $LFS/usr/bin/lfs-desktop <<'D'
+#!/bin/sh
+# Headless Tokyo Night dwm desktop on :1, exposed over localhost-only VNC.
+# Usage: lfs-desktop [WIDTHxHEIGHT] [PORT]
+set -u
+GEOM="${1:-720x1280}"
+PORT="${2:-5901}"
+DISP=":1"
+
+cleanup() {
+  for p in "${VNC_PID:-}" "${STATUS_PID:-}" "${DWM_PID:-}" "${XVFB_PID:-}"; do
+    [ -n "$p" ] && kill "$p" 2>/dev/null
+  done
+  rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
+}
+trap cleanup EXIT INT TERM
+
+mkdir -p /tmp/.X11-unix
+chmod 1777 /tmp /tmp/.X11-unix
+rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
+
+Xvfb "$DISP" -screen 0 "${GEOM}x24" -nolisten tcp -noreset >/tmp/xvfb.log 2>&1 &
+XVFB_PID=$!
+
+i=0
+while [ ! -S /tmp/.X11-unix/X1 ] && [ $i -lt 50 ]; do
+  kill -0 "$XVFB_PID" 2>/dev/null || { cat /tmp/xvfb.log; exit 1; }
+  sleep 0.1
+  i=$((i + 1))
+done
+[ -S /tmp/.X11-unix/X1 ] || { echo "Xvfb failed to start"; cat /tmp/xvfb.log; exit 1; }
+
+export DISPLAY="$DISP"
+export HOME=/root
+export PATH=/usr/bin:/usr/sbin
+export TERM=xterm-256color
+
+[ -x /usr/bin/lfs-setroot ] && lfs-setroot -bg 1a1b26 -name "LFS 13.1 · dwm"
+
+(
+  while kill -0 "$XVFB_PID" 2>/dev/null; do
+    t=$(date +%H:%M 2>/dev/null || echo "")
+    [ -x /usr/bin/lfs-setroot ] && lfs-setroot -name "LFS 13.1 · $t" 2>/dev/null
+    sleep 15
+  done
+) &
+STATUS_PID=$!
+
+dwm >/tmp/dwm.log 2>&1 &
+DWM_PID=$!
+
+# Open a welcome st terminal running fastfetch so the desktop isn't an empty screen.
+sleep 0.3
+st -e /bin/bash -lc 'fastfetch; exec /bin/bash --login' >/tmp/st.log 2>&1 &
+
+x11vnc -display "$DISP" -rfbport "$PORT" -listen 127.0.0.1 -localhost -nopw \
+  -forever -shared -noxdamage -noxfixes -noxrecord -ncache 0 &
+VNC_PID=$!
+wait "$VNC_PID"
+D
+  chmod 755 $LFS/usr/bin/lfs-desktop
 }
 
 # os-release + fastfetch look; rerun on every shell so old trees pick up changes
@@ -323,14 +673,18 @@ migrate_old() {
   rm -rf "$STATE" "$LOGDIR" $TOOLS
 }
 
-[ "$1" = plan ] && { echo "$PLAN" | grep -v '^$'; exit 0; }
+ACTIVE_PLAN="$PLAN"
+[ "${WITH_DESKTOP:-0}" = 1 ] && ACTIVE_PLAN="$PLAN$DESKTOP_PLAN"
+
+[ "$1" = plan ] && { echo "$ACTIVE_PLAN" | grep -v '^$'; exit 0; }
 [ "$1" = shell ] && { branding; enter_lfs; exec chroot $LFS /usr/bin/env -i HOME=/root TERM=${TERM:-xterm-256color} PATH=/usr/bin:/usr/sbin /bin/bash --login; }
+[ "$1" = desktop ] && { branding; desktop_script; enter_lfs; exec chroot $LFS /usr/bin/env -i HOME=/root TERM=xterm-256color PATH=/usr/bin:/usr/sbin /usr/bin/lfs-desktop "${2:-720x1280}" "${3:-5901}"; }
 
 mkdir -p "$SRC"; migrate_old
 mkdir -p "$LOGDIR"; [ -s "$STATE" ] || echo "#format $FORMAT" > "$STATE"
-total=$(echo "$PLAN" | grep -c .)
+total=$(echo "$ACTIVE_PLAN" | grep -c .)
 n=0
-for line in $PLAN; do
+for line in $ACTIVE_PLAN; do
   n=$((n+1))
   IFS=: read -r ch name pkg fn <<< "$line"
   key="$ch:$name"

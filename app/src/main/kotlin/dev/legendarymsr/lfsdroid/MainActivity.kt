@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { Build, Terminal }
+private enum class Screen { Build, Terminal, Desktop }
 
 @Composable
 private fun App(builder: Builder) {
@@ -75,8 +75,13 @@ private fun App(builder: Builder) {
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { builder.loadSaved(); runCatching { builder.poll() } } }
     Box(Modifier.fillMaxSize().background(Tokyo.bg).safeDrawingPadding()) {
         when (screen) {
-            Screen.Build -> BuildScreen(builder) { title, script -> shellTitle = title; shellScript = script; screen = Screen.Terminal }
+            Screen.Build -> BuildScreen(
+                builder = builder,
+                openShell = { title, script -> shellTitle = title; shellScript = script; screen = Screen.Terminal },
+                openDesktop = { screen = Screen.Desktop },
+            )
             Screen.Terminal -> shellScript?.let { s -> TerminalScreen(shellTitle, s) { screen = Screen.Build } }
+            Screen.Desktop -> DesktopScreen(builder) { screen = Screen.Build }
         }
     }
 }
@@ -92,7 +97,7 @@ fun Button(text: String, color: Color = Tokyo.blue, enabled: Boolean = true, mod
 }
 
 @Composable
-private fun BuildScreen(builder: Builder, openShell: (String, String) -> Unit) {
+private fun BuildScreen(builder: Builder, openShell: (String, String) -> Unit, openDesktop: () -> Unit) {
     val p by builder.state.collectAsState()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -111,12 +116,15 @@ private fun BuildScreen(builder: Builder, openShell: (String, String) -> Unit) {
             }
             BasicText("${(p.fraction * 100).toInt()}% · $free free", style = TextStyle(color = Tokyo.dim, fontSize = 12.sp))
         }
+        val baseDone = p.phase == BuildProgress.Phase.Done || builder.chroot.lfsFinished()
+        val desktopDone = builder.chroot.desktopFinished()
+        var withDesktop by remember { mutableStateOf(Settings.withDesktop(ctx)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) Button("Stop", Tokyo.red) { BuildService.stop(ctx) }
             else if (p.phase != BuildProgress.Phase.Done) Button(if (p.step > 0 || p.phase == BuildProgress.Phase.Failed) "Resume build" else "Start build") {
                 (ctx as? MainActivity)?.askBatteryExemption(); BuildService.start(ctx)
             }
-            Button("LFS shell", Tokyo.green, enabled = p.phase == BuildProgress.Phase.Done || builder.chroot.lfsFinished()) {
+            Button("LFS shell", Tokyo.green, enabled = baseDone) {
                 // Refresh the scripts first so finished trees get the current branding.
                 kotlin.concurrent.thread {
                     runCatching { builder.installScripts() }
@@ -124,6 +132,22 @@ private fun BuildScreen(builder: Builder, openShell: (String, String) -> Unit) {
                 }
             }
             Button("Build host", Tokyo.purple, enabled = builder.chroot.hostReady()) { openShell("Alpine build host", builder.chroot.hostShellScript()) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (desktopDone) {
+                Button("Desktop", Tokyo.green, enabled = !running) { openDesktop() }
+            } else if (baseDone && !running) {
+                Button("Build desktop", Tokyo.purple) {
+                    withDesktop = true
+                    Settings.setWithDesktop(ctx, true)
+                    (ctx as? MainActivity)?.askBatteryExemption()
+                    BuildService.start(ctx)
+                }
+            }
+            DesktopRow(running, withDesktop) { enabled ->
+                withDesktop = enabled
+                Settings.setWithDesktop(ctx, enabled)
+            }
         }
         JobsRow(running)
         Diagnostics()
@@ -135,6 +159,16 @@ private fun BuildScreen(builder: Builder, openShell: (String, String) -> Unit) {
             "Runs as real root through KernelSU-Next. Expect an hour or two of compiling, a warm phone and ~3 GB of storage. Leave it on a charger.",
             style = TextStyle(color = Tokyo.dim, fontSize = 12.sp),
         )
+    }
+}
+
+@Composable
+private fun DesktopRow(running: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(if (enabled) "Desktop: On" else "Desktop: Off", if (enabled) Tokyo.purple else Tokyo.line, enabled = !running) {
+            onToggle(!enabled)
+        }
+        BasicText("dwm + st + dmenu", style = TextStyle(color = Tokyo.dim, fontSize = 12.sp))
     }
 }
 
